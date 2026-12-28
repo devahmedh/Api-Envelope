@@ -16,7 +16,7 @@ internal static class LoggerCategories
 
     /// <summary>
     /// An unhandled exception, or any application exception that is not a validation failure.
-    /// One below 500 is a refusal: <c>Information</c>, without the exception.
+    /// One below 500 is a refusal: <c>Information</c>, with the exception only when it wraps a cause.
     /// </summary>
     internal const string Exception = "TheSpectre.ApiEnvelope.Exception";
 }

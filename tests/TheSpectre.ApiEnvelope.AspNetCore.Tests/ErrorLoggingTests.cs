@@ -102,6 +102,25 @@ public sealed class ErrorLoggingTests
         });
     }
 
+    /// <summary>A refusal that wraps a cause keeps it, or the cause is recorded nowhere.</summary>
+    [Test]
+    public async Task AppExceptionBelow500WithACause_KeepsTheExceptionAtInformation()
+    {
+        var (host, recorder) = CreateHost();
+        using (host)
+        {
+            await host.GetTestClient().GetAsync("/declined");
+        }
+
+        var entry = recorder.Entries.Single(e => e.Category == LoggerCategories.Exception);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entry.Level, Is.EqualTo(LogLevel.Information));
+            Assert.That(entry.Exception?.InnerException, Is.InstanceOf<TimeoutException>());
+        });
+    }
+
     /// <summary>
     /// The other half: a real fault stays an error with its stack trace, also when the exception
     /// map answers it with a 4xx, because nobody chose to throw it.
@@ -447,6 +466,11 @@ public sealed class ErrorLoggingTests
                     endpoints.MapGet("/unavailable",
                             void () => throw new AppException(
                                 "GATEWAY_DOWN", statusCode: StatusCodes.Status503ServiceUnavailable))
+                        .WithApiEnvelope();
+
+                    endpoints.MapGet("/declined",
+                            void () => throw new AppException(
+                                "PAYMENT_FAILED", innerException: new TimeoutException()))
                         .WithApiEnvelope();
 
                     // Mapped to 400 by default, but thrown by a mistake in the code.

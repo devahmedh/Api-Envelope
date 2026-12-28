@@ -154,7 +154,9 @@ internal static class EnvelopeResponseWriter
             {
                 if (failure.IsEnabled(LogLevel.Information))
                 {
+                    // One that wraps a cause keeps it: nothing else would record what went wrong.
                     failure.LogInformation(
+                        exception.InnerException is null ? null : exception,
                         "Request {Method} {Path} was refused with {StatusCode} {ErrorCode}. CorrelationId {CorrelationId}.",
                         context.Request.Method,
                         context.Request.Path,
