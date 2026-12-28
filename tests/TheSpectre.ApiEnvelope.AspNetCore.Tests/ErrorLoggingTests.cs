@@ -79,11 +79,11 @@ public sealed class ErrorLoggingTests
     }
 
     /// <summary>
-    /// The discriminator is the error code, not the exception type. A domain AppException is a
-    /// server-side outcome and keeps Error, details or no details.
+    /// A refusal is an answer, not a fault. Logged as an error with a stack trace, every wrong
+    /// password and every conflict hid the real failures.
     /// </summary>
     [Test]
-    public async Task DomainAppException_StillLogsUnderTheExceptionCategoryAtError()
+    public async Task AppExceptionBelow500_LogsAtInformationWithoutTheException()
     {
         var (host, recorder) = CreateHost();
         using (host)
@@ -96,9 +96,34 @@ public sealed class ErrorLoggingTests
         Assert.Multiple(() =>
         {
             Assert.That(entry, Is.Not.Null);
+            Assert.That(entry!.Level, Is.EqualTo(LogLevel.Information));
+            Assert.That(entry.Exception, Is.Null);
+            Assert.That(entry.Message, Does.Contain("409 PROJECT_CODE_TAKEN"));
+        });
+    }
+
+    /// <summary>
+    /// The other half: a real fault stays an error with its stack trace, also when the exception
+    /// map answers it with a 4xx, because nobody chose to throw it.
+    /// </summary>
+    [TestCase("/unavailable", "GATEWAY_DOWN")]
+    [TestCase("/bug", "Request GET /bug failed")]
+    public async Task AFault_StillLogsUnderTheExceptionCategoryAtError(string path, string expected)
+    {
+        var (host, recorder) = CreateHost();
+        using (host)
+        {
+            await host.GetTestClient().GetAsync(path);
+        }
+
+        var entry = recorder.Entries.SingleOrDefault(e => e.Category == LoggerCategories.Exception);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entry, Is.Not.Null);
             Assert.That(entry!.Level, Is.EqualTo(LogLevel.Error));
-            Assert.That(entry.Exception, Is.InstanceOf<AppException>());
-            Assert.That(entry.Message, Does.Contain("PROJECT_CODE_TAKEN"));
+            Assert.That(entry.Exception, Is.Not.Null);
+            Assert.That(entry.Message, Does.Contain(expected));
         });
     }
 
@@ -418,10 +443,36 @@ public sealed class ErrorLoggingTests
                             void () => throw new AppException(
                                 "PROJECT_CODE_TAKEN", statusCode: StatusCodes.Status409Conflict))
                         .WithApiEnvelope();
+
+                    endpoints.MapGet("/unavailable",
+                            void () => throw new AppException(
+                                "GATEWAY_DOWN", statusCode: StatusCodes.Status503ServiceUnavailable))
+                        .WithApiEnvelope();
+
+                    // Mapped to 400 by default, but thrown by a mistake in the code.
+                    endpoints.MapGet("/bug", void () => throw new ArgumentException("bug"))
+                        .WithApiEnvelope();
                 });
             });
         }).Start();
 
         return (host, recorder);
+    }
+
+    /// <summary>
+    /// The client leaves while its refusal is being written. Thrown out of the exception handler,
+    /// the failed write was logged as "An exception was thrown attempting to execute the error handler".
+    /// </summary>
+    [Test]
+    public async Task AClientThatLeavesDuringTheAnswer_IsNoError()
+    {
+        var context = new DefaultHttpContext { RequestAborted = new CancellationToken(canceled: true) };
+        context.Response.Body = new MemoryStream();
+        context.Items[CorrelationId.ItemsKey] = "trace";
+
+        await EnvelopeResponseWriter.WriteAsync(
+            context, 409, "PROJECT_CODE_TAKEN", null, null, new JsonSerializerOptions(), "X-Correlation-Id");
+
+        Assert.That(context.Response.StatusCode, Is.EqualTo(409));
     }
 }

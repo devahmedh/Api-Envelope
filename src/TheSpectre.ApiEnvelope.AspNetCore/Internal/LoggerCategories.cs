@@ -14,6 +14,9 @@ internal static class LoggerCategories
     /// <summary>An error envelope with no details: a routing 404, an authentication 401.</summary>
     internal const string StatusCode = "TheSpectre.ApiEnvelope.StatusCode";
 
-    /// <summary>An unhandled exception, or any application exception that is not a validation failure.</summary>
+    /// <summary>
+    /// An unhandled exception, or any application exception that is not a validation failure.
+    /// One below 500 is a refusal: <c>Information</c>, without the exception.
+    /// </summary>
     internal const string Exception = "TheSpectre.ApiEnvelope.Exception";
 }

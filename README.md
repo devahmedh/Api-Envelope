@@ -496,9 +496,9 @@ Every error response is recorded under one of three categories. The category, no
 |---|---|---|
 | `TheSpectre.ApiEnvelope.Validation` | A validation failure that carries at least one field-level detail, with the failed fields and their keys | `Information` — on |
 | `TheSpectre.ApiEnvelope.StatusCode` | A bare status-code envelope: routing 404, authentication 401 | `Debug` — off |
-| `TheSpectre.ApiEnvelope.Exception` | Every other failure, with the exception attached | `Error` — on |
+| `TheSpectre.ApiEnvelope.Exception` | Every other failure: a fault with the exception attached, a refusal without it | `Error` for a fault, `Information` for a refusal — on |
 
-The `Exception` category is not exclusively `Error`: a cancelled client request logs there at `Information` with no exception attached, and an exception on a bypassed path (`/health`, `/metrics`, a `[NoEnvelope]` endpoint) logs there at `Warning` — the one entry that exists so a failure outside the envelope still leaves a trace. Raising that category's minimum above `Warning` silences it.
+The `Exception` category is not exclusively `Error`: an `AppException` below 500 — a conflict, a missing permission — is a refusal the application chose, and logs there at `Information` with its status and key and no exception attached; a cancelled client request logs there at `Information` with no exception attached, and an exception on a bypassed path (`/health`, `/metrics`, a `[NoEnvelope]` endpoint) logs there at `Warning` — the one entry that exists so a failure outside the envelope still leaves a trace. Raising that category's minimum above `Warning` silences it.
 
 ```json
 {

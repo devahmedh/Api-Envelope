@@ -60,7 +60,16 @@ internal static class EnvelopeResponseWriter
         // error envelope — thrown exception or bare status code alike — passes through.
         context.Response.Headers[correlationIdHeaderName] = correlationId;
 
-        await context.Response.Body.WriteAsync(payload, context.RequestAborted);
+        try
+        {
+            await context.Response.Body.WriteAsync(payload, context.RequestAborted);
+        }
+        catch (Exception aborted) when (
+            aborted is OperationCanceledException or IOException && context.RequestAborted.IsCancellationRequested)
+        {
+            // The client left while its answer was being written. Let out of an exception
+            // handler, this would be logged as a failure of the handler itself.
+        }
     }
 
     /// <summary>
@@ -138,6 +147,24 @@ internal static class EnvelopeResponseWriter
         if (exception is not null)
         {
             var failure = loggers.Exception;
+
+            // An AppException below 500 is an answer the application chose to give: a conflict,
+            // a missing permission. Any other exception was not chosen, whatever status it maps to.
+            if (exception is AppException && statusCode < StatusCodes.Status500InternalServerError)
+            {
+                if (failure.IsEnabled(LogLevel.Information))
+                {
+                    failure.LogInformation(
+                        "Request {Method} {Path} was refused with {StatusCode} {ErrorCode}. CorrelationId {CorrelationId}.",
+                        context.Request.Method,
+                        context.Request.Path,
+                        statusCode,
+                        errorCode,
+                        correlationId);
+                }
+
+                return;
+            }
 
             if (!failure.IsEnabled(LogLevel.Error))
             {

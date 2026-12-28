@@ -13,6 +13,22 @@ All six artifacts (`TheSpectre.ApiEnvelope`, `TheSpectre.ApiEnvelope.AspNetCore`
 `thespectre-apienvelope-types`) version in lockstep — one version number covers all of them,
 whether or not a given release touched a particular package.
 
+## [1.2.1]
+
+### Fixed
+
+**A refusal is no longer logged as a fault.** Every `AppException` was an `Error` entry with a stack
+trace, so an expected answer — a wrong password, a conflict, a missing permission — looked like a
+broken server and hid the real ones. An `AppException` below 500 now logs at `Information` under
+`TheSpectre.ApiEnvelope.Exception`, with its status and key and no exception attached. One at 500 or
+above stays `Error`, and so does every other exception, also one the exception map answers with a
+4xx: nobody chose to throw it.
+
+**A client that leaves while its error is being written is no longer an error.** The failed write left
+the exception handler, and ASP.NET Core logged it as a failure of the handler itself.
+
+Your error rate will drop again. No response changes.
+
 ## [1.2.0]
 
 **If you are coming from 1.0.0, this release contains more than the section below.** 1.1.0 was
