@@ -463,7 +463,7 @@ app.MapGet("/whoami", (HttpContext ctx) => ctx.GetCorrelationId());
 
 ### Request data on a failure
 
-Every error response already logs the method, path, `errorCode` and correlation id — and, when there is one, the exception itself. What is not logged is the **request** that caused it — the equivalent of AutoWrapper's `LogRequestDataOnException`, and the one piece of it worth missing during support triage. That belongs to your logging pipeline rather than this library, and Serilog already has the hook:
+Every error response already logs the method, path, `errorCode` and correlation id — and, for a fault or a refusal that wraps a cause, the exception itself. What is not logged is the **request** that caused it — the equivalent of AutoWrapper's `LogRequestDataOnException`, and the one piece of it worth missing during support triage. That belongs to your logging pipeline rather than this library, and Serilog already has the hook:
 
 ```csharp
 app.UseSerilogRequestLogging(options =>
@@ -496,9 +496,9 @@ Every error response is recorded under one of three categories. The category, no
 |---|---|---|
 | `TheSpectre.ApiEnvelope.Validation` | A validation failure that carries at least one field-level detail, with the failed fields and their keys | `Information` — on |
 | `TheSpectre.ApiEnvelope.StatusCode` | A bare status-code envelope: routing 404, authentication 401 | `Debug` — off |
-| `TheSpectre.ApiEnvelope.Exception` | Every other failure, with the exception attached | `Error` — on |
+| `TheSpectre.ApiEnvelope.Exception` | Every other failure: a fault with the exception attached, a refusal without it unless it wraps a cause | `Error` for a fault, `Information` for a refusal — on |
 
-The `Exception` category is not exclusively `Error`: a cancelled client request logs there at `Information` with no exception attached, and an exception on a bypassed path (`/health`, `/metrics`, a `[NoEnvelope]` endpoint) logs there at `Warning` — the one entry that exists so a failure outside the envelope still leaves a trace. Raising that category's minimum above `Warning` silences it.
+The `Exception` category is not exclusively `Error`: an `AppException` below 500 — a conflict, a missing permission — is a refusal the application chose, and logs there at `Information` with its status and key, and with the exception only when it wraps another one; a cancelled client request logs there at `Information` with no exception attached, and an exception on a bypassed path (`/health`, `/metrics`, a `[NoEnvelope]` endpoint) logs there at `Warning` — the one entry that exists so a failure outside the envelope still leaves a trace. Raising that category's minimum above `Warning` silences it.
 
 ```json
 {
@@ -518,7 +518,7 @@ The `Exception` category is not exclusively `Error`: a cancelled client request 
 
 ASP.NET Core's own exception handler middleware writes its own `Error` entry, with the exception attached, for every exception it routes to an `IExceptionHandler` — this library's included. [.NET 10 suppresses that for handled exceptions](https://learn.microsoft.com/aspnet/core/breaking-changes/10/exception-handler-diagnostics-suppressed); .NET 8 and 9 always emit it.
 
-So on .NET 8 and 9, every error is recorded twice — once by this library, once by the framework — and a validation failure still produces a framework `Error` entry with a stack trace, no matter what category you put it in.
+So on .NET 8 and 9, every error is recorded twice — once by this library, once by the framework — and a validation failure or a refusal still produces a framework `Error` entry with a stack trace, no matter what category you put it in.
 
 Since this library now records every error envelope itself, the framework's entry is redundant. Silence it:
 
@@ -532,7 +532,7 @@ Since this library now records every error envelope itself, the framework's entr
 }
 ```
 
-Silencing the whole category costs more than the duplicate, though. A handled exception still reaches `TheSpectre.ApiEnvelope.Exception` at `Error` with the exception attached, but the same middleware also logs two warnings this library does not reproduce: *"The response has already started, the error handler will not be executed."* and *"An exception was thrown attempting to execute the error handler."* `ApiEnvelopeExceptionHandler` returns `false` on `Response.HasStarted` without logging — and in practice that branch never runs, because the framework performs its own `HasStarted` check and rethrows before invoking any `IExceptionHandler`. So an exception thrown after the response has started (streaming, SSE, a chunked write), or a failure inside the error-writing path itself, would now log nothing at all. To drop only the duplicate, filter by `EventId` at the provider instead of silencing the category — Serilog and NLog both support this — and remove only `UnhandledException`. On .NET 10 this section does not apply.
+Silencing the whole category costs more than the duplicate, though. A fault still reaches `TheSpectre.ApiEnvelope.Exception` at `Error` with the exception attached, but the same middleware also logs two warnings this library does not reproduce: *"The response has already started, the error handler will not be executed."* and *"An exception was thrown attempting to execute the error handler."* `ApiEnvelopeExceptionHandler` returns `false` on `Response.HasStarted` without logging — and in practice that branch never runs, because the framework performs its own `HasStarted` check and rethrows before invoking any `IExceptionHandler`. So an exception thrown after the response has started (streaming, SSE, a chunked write), or a failure inside the error-writing path itself, would now log nothing at all. To drop only the duplicate, filter by `EventId` at the provider instead of silencing the category — Serilog and NLog both support this — and remove only `UnhandledException`. On .NET 10 this section does not apply.
 
 ---
 
