@@ -24,7 +24,7 @@ on:
 
 permissions:
   contents: write
-  # Required for npm trusted publishing. The job exchanges a short-lived GitHub OIDC
+  # Required for trusted publishing to npm and nuget.org. The job exchanges a short-lived GitHub OIDC
   # token for publish rights on the package, so no npm credential is stored anywhere.
   # The same token is what lets npm attach a signed provenance attestation.
   id-token: write
@@ -205,10 +205,20 @@ jobs:
           # so a prerelease would become the default install for everyone.
           npm publish --provenance --tag "${{ steps.version.outputs.npm_tag }}"
 
+      # Trusted publishing here too: a policy on nuget.org names this repository, this file and
+      # the release environment, and gives the job a key for one hour. A stored key expired
+      # in the middle of the release of 1.2.1. Pinned, because this step handles the credential.
+      - name: Get a short-lived nuget.org key
+        id: nuget
+        if: steps.version.outputs.publish == 'true'
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: TheSpectreDev
+
       - name: Push packages to nuget.org
         if: steps.version.outputs.publish == 'true'
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
         run: |
           # Symbols ride along: pushing foo.nupkg also pushes the foo.snupkg sitting beside it,
           # which is why there is no second command for them. There used to be one, and it
