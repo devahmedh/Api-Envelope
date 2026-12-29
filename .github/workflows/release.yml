@@ -196,6 +196,11 @@ jobs:
         run: |
           npm ci
           npm version "${{ steps.version.outputs.version }}" --no-git-tag-version --allow-same-version
+          # A run that failed at nuget.org must be repeatable, and npm refuses a version it already has.
+          if npm view "thespectre-apienvelope-types@${{ steps.version.outputs.version }}" version 2>/dev/null | grep -q .; then
+            echo "::notice::npm already has this version; going on to nuget.org."
+            exit 0
+          fi
           # --tag matters: without it npm points "latest" at whatever was published last,
           # so a prerelease would become the default install for everyone.
           npm publish --provenance --tag "${{ steps.version.outputs.npm_tag }}"
